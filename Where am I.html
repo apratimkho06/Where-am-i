@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where am I</title>
+<meta name="claude:search" content="A small phone-friendly web app that reads your device location. It shows latitude, longitude, accuracy, altitude, speed and heading, tracks your movement live, draws your path, and links to a map. Similar to a GPS coordinates viewer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef3f1;--ink:#14231f;--mut:#5b6e68;--card:#fff;--line:#d3dedb;--acc:#0f766e;--accInk:#fff;--warn:#b45309;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1816;--ink:#e6f1ee;--mut:#8da39d;--card:#16251f;--line:#27403a;--acc:#2dd4bf;--accInk:#06201b;--warn:#fbbf24}}
+:root[data-theme="dark"]{--bg:#0e1816;--ink:#e6f1ee;--mut:#8da39d;--card:#16251f;--line:#27403a;--acc:#2dd4bf;--accInk:#06201b;--warn:#fbbf24}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:1.5rem;margin:0 0 4px;font-weight:700}
+.sub{color:var(--mut);margin:0 0 18px}
+.btns{display:flex;gap:10px;margin-bottom:16px}
+button,a.btn{flex:1;font:inherit;font-weight:600;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-align:center;text-decoration:none;cursor:pointer}
+button.primary{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+button:focus-visible,a.btn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.status{padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--mut);margin-bottom:16px}
+.status.err{color:var(--warn);border-color:var(--warn)}
+.coords{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.coords .big{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums;word-break:break-all}
+.coords .lbl{color:var(--mut);font-size:.85rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.cell b{display:block;font-size:1.1rem;font-variant-numeric:tabular-nums}
+.cell span{color:var(--mut);font-size:.85rem}
+.trail{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:16px}
+.trail svg{width:100%;height:auto;display:block}
+.trail p{margin:6px 0 0;color:var(--mut);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Where am I</h1>
+  <p class="sub">Reads your phone’s location and tracks it live.</p>
+
+  <div class="btns">
+    <button class="primary" id="get">Find me</button>
+    <button id="watch">Start tracking</button>
+  </div>
+
+  <div class="status" id="status" role="status">Tap “Find me” and allow location access.</div>
+
+  <div class="coords">
+    <div class="lbl">Latitude, longitude</div>
+    <div class="big" id="ll">—</div>
+  </div>
+
+  <div class="grid">
+    <div class="cell"><b id="acc">—</b><span>Accuracy</span></div>
+    <div class="cell"><b id="alt">—</b><span>Altitude</span></div>
+    <div class="cell"><b id="spd">—</b><span>Speed</span></div>
+    <div class="cell"><b id="hdg">—</b><span>Heading</span></div>
+  </div>
+
+  <div class="trail">
+    <svg id="svg" viewBox="0 0 300 200" role="img" aria-label="Path of your recent positions"></svg>
+    <p id="trailnote">Your path appears here once tracking is on and you move.</p>
+  </div>
+
+  <div class="btns">
+    <button id="copy">Copy coordinates</button>
+    <a class="btn" id="maps" href="#" target="_blank" rel="noopener">Open in Maps</a>
+  </div>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var statusEl=$('status'), watchId=null, last=null, pts=[];
+  var opts={enableHighAccuracy:true,timeout:15000,maximumAge:0};
+
+  function say(msg,err){statusEl.textContent=msg;statusEl.className='status'+(err?' err':'')}
+
+  function fmt(v,u,d){return (v==null||isNaN(v))?'—':v.toFixed(d)+' '+u}
+  function compass(deg){
+    if(deg==null||isNaN(deg))return '—';
+    var n=['N','NE','E','SE','S','SW','W','NW'];
+    return Math.round(deg)+'° '+n[Math.round(deg/45)%8];
+  }
+
+  function draw(){
+    var svg=$('svg'); svg.innerHTML='';
+    if(pts.length<2){return}
+    var la=pts.map(function(p){return p[0]}), lo=pts.map(function(p){return p[1]});
+    var minLa=Math.min.apply(null,la), maxLa=Math.max.apply(null,la);
+    var minLo=Math.min.apply(null,lo), maxLo=Math.max.apply(null,lo);
+    var span=Math.max(maxLa-minLa,maxLo-minLo,0.00005);
+    var cx=(minLo+maxLo)/2, cy=(minLa+maxLa)/2;
+    var xy=pts.map(function(p){return [150+(p[1]-cx)/span*240,100-(p[0]-cy)/span*160]});
+    var d=xy.map(function(p,i){return (i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)}).join(' ');
+    var end=xy[xy.length-1];
+    svg.innerHTML='<path d="'+d+'" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'+
+      '<circle cx="'+xy[0][0]+'" cy="'+xy[0][1]+'" r="5" fill="var(--mut)"/>'+
+      '<circle cx="'+end[0]+'" cy="'+end[1]+'" r="7" fill="var(--acc)"/>';
+    $('trailnote').textContent=pts.length+' positions recorded. Grey dot is where you started.';
+  }
+
+  function show(pos){
+    var c=pos.coords; last=c;
+    $('ll').textContent=c.latitude.toFixed(5)+', '+c.longitude.toFixed(5);
+    $('acc').textContent=fmt(c.accuracy,'m',0);
+    $('alt').textContent=fmt(c.altitude,'m',0);
+    $('spd').textContent=c.speed==null?'—':(c.speed*3.6).toFixed(1)+' km/h';
+    $('hdg').textContent=compass(c.heading);
+    $('maps').href='https://www.google.com/maps?q='+c.latitude+','+c.longitude;
+    var p=pts[pts.length-1];
+    if(!p||p[0]!==c.latitude||p[1]!==c.longitude){pts.push([c.latitude,c.longitude]);if(pts.length>200)pts.shift();draw()}
+    say('Location updated at '+new Date(pos.timestamp).toLocaleTimeString()+'.');
+  }
+
+  function fail(e){
+    var m={1:'Location access was denied. Allow it in your browser’s site settings, then try again.',
+           2:'Your position is unavailable. Check that location services are on.',
+           3:'Finding your position timed out. Try again with a clearer view of the sky.'};
+    say(m[e.code]||'Could not get your location.',true);
+  }
+
+  function supported(){
+    if(!navigator.geolocation){say('This browser does not support location.',true);return false}
+    return true;
+  }
+
+  $('get').addEventListener('click',function(){
+    if(!supported())return;
+    say('Finding you…');
+    navigator.geolocation.getCurrentPosition(show,fail,opts);
+  });
+
+  $('watch').addEventListener('click',function(){
+    if(!supported())return;
+    var b=$('watch');
+    if(watchId!==null){
+      navigator.geolocation.clearWatch(watchId); watchId=null;
+      b.textContent='Start tracking'; say('Tracking stopped.'); return;
+    }
+    say('Starting tracking…');
+    watchId=navigator.geolocation.watchPosition(show,fail,opts);
+    b.textContent='Stop tracking';
+  });
+
+  $('copy').addEventListener('click',function(){
+    if(!last){say('Find your location first.',true);return}
+    var t=last.latitude.toFixed(6)+', '+last.longitude.toFixed(6);
+    var done=function(){say('Copied '+t)};
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(t).then(done,function(){say('Copy blocked. Coordinates: '+t,true)});
+    }else{say('Coordinates: '+t)}
+  });
+})();
+</script>
+</body>
+</html>
