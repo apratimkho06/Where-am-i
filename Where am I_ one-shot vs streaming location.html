@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where am I: one-shot vs streaming location</title>
+<meta name="claude:search" content="A phone web app that compares one-shot location (getCurrentPosition, like Android getCurrentLocation) with streaming location (watchPosition, like requestLocationUpdates). It has five key parameters, generated code, and a live log of delivered and dropped fixes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef3f1;--ink:#14231f;--mut:#5b6e68;--card:#fff;--line:#d3dedb;--acc:#0f766e;--accInk:#fff;--warn:#b45309;--ok:#0f766e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1816;--ink:#e6f1ee;--mut:#8da39d;--card:#16251f;--line:#27403a;--acc:#2dd4bf;--accInk:#06201b;--warn:#fbbf24;--ok:#2dd4bf}}
+:root[data-theme="dark"]{--bg:#0e1816;--ink:#e6f1ee;--mut:#8da39d;--card:#16251f;--line:#27403a;--acc:#2dd4bf;--accInk:#06201b;--warn:#fbbf24;--ok:#2dd4bf}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 14px 40px}
+h1{font-size:1.45rem;margin:0 0 4px}
+h2{font-size:1.05rem;margin:0 0 8px}
+.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.mut{color:var(--mut);font-size:.85rem;margin:0 0 8px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:.8rem;color:var(--mut)}
+input,select{width:100%;font:inherit;padding:9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin-top:3px}
+.full{grid-column:1/-1}
+button{font:inherit;font-weight:600;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;width:100%}
+button.primary{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;margin-top:10px}
+.out{font-variant-numeric:tabular-nums;margin-top:10px;word-break:break-word}
+.out b{font-size:1.15rem}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stats div{background:var(--bg);border-radius:10px;padding:8px;text-align:center}
+.stats b{display:block;font-size:1.1rem;font-variant-numeric:tabular-nums}
+.stats span{font-size:.72rem;color:var(--mut)}
+#log{max-height:320px;overflow-y:auto;margin-top:10px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+#log div{padding:5px 0;border-bottom:1px solid var(--line);word-break:break-word}
+#log .drop{color:var(--mut)} #log .bad{color:var(--warn)}
+pre{margin:0;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);overflow-x:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.8rem;min-width:480px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>One-shot vs streaming location</h1>
+<p class="sub"><b>getCurrentPosition</b> (Android: getCurrentLocation) against <b>watchPosition</b> (Android: requestLocationUpdates).</p>
+
+<section class="card">
+  <h2>Parameters</h2>
+  <div class="fields">
+    <label class="full">enableHighAccuracy
+      <select id="hi"><option value="true">true (GPS, high power)</option><option value="false">false (Wi-Fi / cell, low power)</option></select></label>
+    <label>timeout (ms)<input id="to" type="number" inputmode="numeric" value="15000" min="0"></label>
+    <label>maximumAge (ms)<input id="ma" type="number" inputmode="numeric" value="0" min="0"></label>
+    <label>minInterval (ms)<input id="mi" type="number" inputmode="numeric" value="0" min="0"></label>
+    <label>minDistance (m)<input id="md" type="number" inputmode="numeric" value="0" min="0"></label>
+  </div>
+  <p class="mut" style="margin-top:8px">The first three are built into the browser. minInterval and minDistance are filters in this app’s code. 0 means off.</p>
+</section>
+
+<section class="card">
+  <h2>Code</h2>
+  <pre id="code"></pre>
+  <div class="row"><button id="copyCode">Copy code</button></div>
+  <p class="mut" id="copyNote" style="margin-top:8px"></p>
+</section>
+
+<section class="card">
+  <h2>One-shot: getCurrentPosition</h2>
+  <p class="mut">One answer, then it stops.</p>
+  <button class="primary" id="one">Get current position</button>
+  <div class="out" id="oneOut">No result yet.</div>
+</section>
+
+<section class="card">
+  <h2>Streaming: watchPosition</h2>
+  <p class="mut">Keeps calling back until you stop it.</p>
+  <div class="row">
+    <button class="primary" id="start">Start streaming</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <div class="stats">
+    <div><b id="sRaw">0</b><span>Fixes received</span></div>
+    <div><b id="sDel">0</b><span>Delivered</span></div>
+    <div><b id="sDrop">0</b><span>Dropped</span></div>
+  </div>
+  <div id="log" aria-live="polite"></div>
+</section>
+
+<section class="card">
+  <h2>Key differences</h2>
+  <div class="scroll"><table>
+    <tr><th></th><th>getCurrentPosition</th><th>watchPosition</th></tr>
+    <tr><td>Result</td><td>One fix, then done</td><td>A stream of fixes</td></tr>
+    <tr><td>Stops</td><td>By itself</td><td>When you call clearWatch</td></tr>
+    <tr><td>Battery</td><td>Low, brief</td><td>Higher while running</td></tr>
+    <tr><td>Best for</td><td>“Where am I now?”</td><td>Navigation, tracking</td></tr>
+    <tr><td>Android names</td><td>getCurrentLocation</td><td>requestLocationUpdates with setMinUpdateIntervalMillis and setMinUpdateDistanceMeters</td></tr>
+  </table></div>
+</section>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  function num(id,def){var v=$(id).value;if(v==='')return def;v=parseFloat(v);return isNaN(v)?def:v}
+  function nat(){return {enableHighAccuracy:$('hi').value==='true',timeout:num('to',15000),maximumAge:num('ma',0)}}
+  function hav(a,b,c,d){var R=6371000,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r;
+    var h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2);
+    return 2*R*Math.asin(Math.sqrt(h))}
+  function tm(ts){var d=new Date(ts);return d.toLocaleTimeString([], {hour12:false})+'.'+('00'+d.getMilliseconds()).slice(-3)}
+  var ERR={1:'permission denied',2:'position unavailable',3:'timed out'};
+
+  /* one-shot */
+  $('one').addEventListener('click',function(){
+    if(!navigator.geolocation){$('oneOut').textContent='Location is not supported here.';return}
+    var t0=performance.now();$('oneOut').textContent='Waiting for one fix…';
+    navigator.geolocation.getCurrentPosition(function(p){
+      var c=p.coords;
+      $('oneOut').innerHTML='<b>'+c.latitude.toFixed(5)+', '+c.longitude.toFixed(5)+'</b><br>'+
+        'Accuracy ±'+Math.round(c.accuracy)+' m<br>'+
+        'Took '+Math.round(performance.now()-t0)+' ms<br>'+
+        'Fix age '+Math.max(0,Date.now()-p.timestamp)+' ms<br>Done. No more callbacks.';
+    },function(e){
+      $('oneOut').textContent='Failed after '+Math.round(performance.now()-t0)+' ms: '+(ERR[e.code]||'error')+'.';
+    },nat());
+  });
+
+  /* streaming */
+  var wid=null,raw=0,del=0,drop=0,lastTs=null,lastPos=null;
+  function stat(){$('sRaw').textContent=raw;$('sDel').textContent=del;$('sDrop').textContent=drop}
+  function log(cls,html){
+    var d=document.createElement('div');d.className=cls;d.innerHTML=html;
+    var L=$('log');L.insertBefore(d,L.firstChild);
+    while(L.children.length>150)L.removeChild(L.lastChild);
+  }
+  function onFix(p){
+    var c=p.coords,why=null,mi=num('mi',0),md=num('md',0);raw++;
+    if(lastTs!==null&&mi>0&&p.timestamp-lastTs<mi)why='too soon ('+(p.timestamp-lastTs)+' ms < '+mi+' ms)';
+    else if(lastPos&&md>0){var d=hav(lastPos.latitude,lastPos.longitude,c.latitude,c.longitude);if(d<md)why='moved only '+d.toFixed(1)+' m (< '+md+' m)'}
+    if(why){drop++;log('drop',tm(p.timestamp)+' ✖ dropped: '+why)}
+    else{
+      del++;lastTs=p.timestamp;lastPos=c;
+      log('',tm(p.timestamp)+' ✔ delivered<br>'+c.latitude.toFixed(5)+', '+c.longitude.toFixed(5)+' ±'+Math.round(c.accuracy)+' m'+
+        (c.speed!=null?' · '+(c.speed*3.6).toFixed(1)+' km/h':''));
+    }
+    stat();
+  }
+  function onErr(e){log('bad',tm(Date.now())+' error: '+(ERR[e.code]||'unknown'));if(e.code===1)stopW()}
+  function stopW(){
+    if(wid!==null){navigator.geolocation.clearWatch(wid);wid=null}
+    $('start').disabled=false;$('stop').disabled=true;
+  }
+  $('start').addEventListener('click',function(){
+    if(!navigator.geolocation){log('bad','Location is not supported here.');return}
+    if(wid!==null)return;
+    raw=del=drop=0;lastTs=null;lastPos=null;$('log').innerHTML='';stat();
+    log('drop','Started with '+JSON.stringify(nat()));
+    wid=navigator.geolocation.watchPosition(onFix,onErr,nat());
+    $('start').disabled=true;$('stop').disabled=false;
+  });
+  $('stop').addEventListener('click',function(){log('drop','Stopped by you.');stopW()});
+
+  /* code generator */
+  function genCode(){
+    var o=nat();
+    return 'const options = {\n'+
+      '  enableHighAccuracy: '+o.enableHighAccuracy+',\n'+
+      '  timeout: '+o.timeout+',\n'+
+      '  maximumAge: '+o.maximumAge+'\n};\n\n'+
+      '// One-shot\n'+
+      'navigator.geolocation.getCurrentPosition(onFix, onError, options);\n\n'+
+      '// Streaming\n'+
+      'const id = navigator.geolocation.watchPosition(onFix, onError, options);\n'+
+      'navigator.geolocation.clearWatch(id); // stop\n\n'+
+      '// Filters you apply inside onFix\n'+
+      'const minIntervalMs = '+num('mi',0)+';\n'+
+      'const minDistanceM = '+num('md',0)+';';
+  }
+  function showCode(){$('code').textContent=genCode()}
+  ['hi','to','ma','mi','md'].forEach(function(id){$(id).addEventListener('input',showCode);$(id).addEventListener('change',showCode)});
+  $('copyCode').addEventListener('click',function(){
+    var n=$('copyNote');
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(genCode()).then(function(){n.textContent='Copied.'},function(){n.textContent='Copy blocked. Select the code and copy it by hand.'});
+    }else{n.textContent='Copy is not available here. Select the code and copy it by hand.'}
+  });
+  showCode();
+})();
+</script>
+</body>
+</html>
